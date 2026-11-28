@@ -10,6 +10,7 @@ const setupChat = require('./sockets/chat');
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
+app.set('io', io);
 
 const PORT = process.env.PORT || 3000;
 
@@ -22,6 +23,7 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/chat', require('./routes/upload'));
 app.use('/api/chat', require('./routes/unread'));
 app.use('/api/chat', require('./routes/rooms'));
+app.use('/api/meetings', require('./routes/meetings'));
 
 // Отдаём страницы из папки public
 app.use(express.static(path.join(__dirname, '..', 'public')));
