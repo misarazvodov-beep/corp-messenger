@@ -11,7 +11,7 @@ router.use(requireAuth);
 router.get('/users', async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT id, name, email, is_online, department, position, (id = $1) AS is_me FROM users WHERE registered = TRUE ORDER BY name`,
+      `SELECT id, name, email, is_online, last_seen, department, position, (id = $1) AS is_me FROM users WHERE registered = TRUE ORDER BY name`,
       [req.user.id]
     );
     res.json(result.rows);
@@ -143,7 +143,7 @@ router.get('/rooms/:id/messages', async (req, res) => {
 
     const result = await pool.query(
       `SELECT m.id, m.room_id, m.user_id, u.name AS user_name,
-              m.text, m.image_url, m.created_at
+              m.text, m.image_url, m.file_url, m.file_name, m.created_at
        FROM messages m
        JOIN users u ON u.id = m.user_id
        WHERE m.room_id = $1

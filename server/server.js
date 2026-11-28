@@ -19,6 +19,7 @@ app.use(express.json());
 // Вход по коду и работа с чатами
 app.use('/api/auth', require('./routes/register'));
 app.use('/api/auth', require('./routes/auth'));
+app.use('/api/chat', require('./routes/upload'));
 app.use('/api/chat', require('./routes/unread'));
 app.use('/api/chat', require('./routes/rooms'));
 
@@ -26,6 +27,12 @@ app.use('/api/chat', require('./routes/rooms'));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // Отдаём загруженные картинки
+app.use('/uploads', (req, res, next) => {
+  const ext = path.extname(req.path).toLowerCase();
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (!['.jpg', '.jpeg', '.png', '.gif', '.webp', '.mp4', '.mov', '.webm', '.m4v'].includes(ext)) res.setHeader('Content-Disposition', 'attachment');
+  next();
+});
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 // Проверка, что сервер жив

@@ -19,6 +19,7 @@ router.get('/rooms', async (req, res) => {
                  LIMIT 1)
            ELSE r.name
          END AS name,
+         (CASE WHEN r.type = 'direct' THEN (SELECT m2.user_id FROM room_members m2 WHERE m2.room_id = r.id AND m2.user_id <> $1 LIMIT 1) END) AS other_user_id,
          (SELECT COUNT(*)::int FROM messages msg
           WHERE msg.room_id = r.id
             AND msg.id > me.last_read_message_id

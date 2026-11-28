@@ -48,8 +48,10 @@ function setupChat(io) {
         const roomId = Number(data && data.roomId);
         const text = String((data && data.text) || '').trim().slice(0, 2000);
         const imageUrl = data && data.imageUrl ? String(data.imageUrl) : null;
+        const fileUrl = data && data.fileUrl && String(data.fileUrl).startsWith('/uploads/') && !String(data.fileUrl).includes('..') ? String(data.fileUrl) : null;
+        const fileName = fileUrl ? String((data && data.fileName) || 'Файл').slice(0, 200) : null;
 
-        if (!Number.isInteger(roomId) || (!text && !imageUrl)) {
+        if (!Number.isInteger(roomId) || (!text && !imageUrl && !fileUrl)) {
           return reply({ error: 'Пустое сообщение' });
         }
         if (imageUrl && !imageUrl.startsWith('/uploads/')) {
@@ -66,10 +68,10 @@ function setupChat(io) {
         }
 
         const saved = await pool.query(
-          `INSERT INTO messages (room_id, user_id, text, image_url)
-           VALUES ($1, $2, $3, $4)
+          `INSERT INTO messages (room_id, user_id, text, image_url, file_url, file_name)
+           VALUES ($1, $2, $3, $4, $5, $6)
            RETURNING id, created_at`,
-          [roomId, userId, text || null, imageUrl]
+          [roomId, userId, text || null, imageUrl, fileUrl, fileName]
         );
         const author = await pool.query('SELECT name FROM users WHERE id = $1', [userId]);
 
@@ -80,6 +82,8 @@ function setupChat(io) {
           user_name: author.rows[0].name,
           text: text || null,
           image_url: imageUrl,
+          file_url: fileUrl,
+          file_name: fileName,
           created_at: saved.rows[0].created_at,
         };
 
