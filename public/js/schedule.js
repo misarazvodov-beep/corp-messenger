@@ -19,12 +19,14 @@ const sm = document.createElement('div');
 sm.className = 'modal hidden';
 sm.innerHTML =
   '<div class="modal-box wide"><h2>Новая встреча</h2>' +
-  '<select id="m-guest"></select>' +
+  '<label class="field-label">Участники</label><div id="m-guests" class="members"></div>' +
   '<input type="text" id="m-topic" placeholder="Тема встречи" maxlength="150">' +
   '<label class="field-label">Дата</label><input type="date" id="m-date">' +
   '<div class="quick"><button class="secondary" id="m-today">Сегодня</button>' +
   '<button class="secondary" id="m-tomorrow">Завтра</button></div>' +
   '<label class="field-label">Время</label><input type="time" id="m-time" step="900">' +
+  '<label class="field-label">Длительность (необязательно)</label>' +
+  '<select id="m-duration"><option value="">Не указана (1 час)</option><option value="15">15 минут</option><option value="30">30 минут</option><option value="45">45 минут</option><option value="60">1 час</option><option value="90">1,5 часа</option><option value="120">2 часа</option><option value="180">3 часа</option></select>' +
   '<div class="when-line" id="m-when"></div>' +
   '<input type="text" id="m-place" placeholder="Место или ссылка (необязательно)" maxlength="200">' +
   '<textarea id="m-desc" placeholder="Краткое описание (необязательно)" maxlength="1000"></textarea>' +
@@ -140,4 +142,68 @@ openRoom = async function (id, title) {
   await openRoomAgain(id, title);
   const r = rooms.find((x) => x.id === id);
   roomMeetBtn.classList.toggle('hidden', !(r && r.type === 'direct'));
+};
+
+// Форма с несколькими участниками и длительностью
+openSchedule = function (guestId) {
+  const box = $('m-guests');
+  box.innerHTML = '';
+  const others = users.filter((u) => !u.is_me);
+  if (!others.length) {
+    alert('Пока нет других сотрудников, которых можно пригласить');
+    return;
+  }
+  others.forEach((u) => {
+    const label = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = u.id;
+    cb.checked = Number(guestId) === u.id;
+    label.appendChild(cb);
+    label.appendChild(
+      document.createTextNode(u.name + (u.position ? ' (' + u.position + ')' : ''))
+    );
+    box.appendChild(label);
+  });
+
+  const soon = new Date(Date.now() + 3600000);
+  soon.setMinutes(Math.ceil(soon.getMinutes() / 15) * 15, 0, 0);
+  $('m-topic').value = '';
+  $('m-place').value = '';
+  $('m-desc').value = '';
+  $('m-duration').value = '';
+  $('m-date').min = dayStr(new Date());
+  $('m-date').value = dayStr(soon);
+  $('m-time').value = p2(soon.getHours()) + ':' + p2(soon.getMinutes());
+  setMsg('m-msg', '', false);
+  updateWhen();
+  sm.classList.remove('hidden');
+};
+
+sendMeeting = async function (force) {
+  const guestIds = [...$('m-guests').querySelectorAll('input:checked')].map((i) => Number(i.value));
+  if (!guestIds.length) return setMsg('m-msg', 'Выберите хотя бы одного участника', true);
+  if (!$('m-date').value || !$('m-time').value) {
+    return setMsg('m-msg', 'Выберите дату и время', true);
+  }
+
+  const result = await api('POST', '/api/meetings', {
+    guestIds,
+    topic: $('m-topic').value.trim(),
+    location: $('m-place').value.trim(),
+    description: $('m-desc').value.trim(),
+    startsAt: new Date($('m-date').value + 'T' + $('m-time').value).toISOString(),
+    durationMinutes: Number($('m-duration').value) || 60,
+    force,
+  });
+
+  if (!result.ok && result.data.conflict) {
+    if (confirm(result.data.error + '. Всё равно назначить?')) return sendMeeting(true);
+    return;
+  }
+  if (!result.ok) return setMsg('m-msg', result.data.error, true);
+
+  sm.classList.add('hidden');
+  await loadMeetings();
+  showTab('meetings');
 };

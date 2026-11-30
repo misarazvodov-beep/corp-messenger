@@ -50,6 +50,8 @@ function setupChat(io) {
         const imageUrl = data && data.imageUrl ? String(data.imageUrl) : null;
         const fileUrl = data && data.fileUrl && String(data.fileUrl).startsWith('/uploads/') && !String(data.fileUrl).includes('..') ? String(data.fileUrl) : null;
         const fileName = fileUrl ? String((data && data.fileName) || 'Файл').slice(0, 200) : null;
+        const replyToId = data && data.replyToId ? Number(data.replyToId) : null;
+        const forwardedFrom = data && data.forwardedFrom ? String(data.forwardedFrom).slice(0, 100) : null;
 
         if (!Number.isInteger(roomId) || (!text && !imageUrl && !fileUrl)) {
           return reply({ error: 'Пустое сообщение' });
@@ -68,12 +70,21 @@ function setupChat(io) {
         }
 
         const saved = await pool.query(
-          `INSERT INTO messages (room_id, user_id, text, image_url, file_url, file_name)
-           VALUES ($1, $2, $3, $4, $5, $6)
+          `INSERT INTO messages (room_id, user_id, text, image_url, file_url, file_name, reply_to_id, forwarded_from)
+           VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM messages WHERE id = $7 AND room_id = $1), $8)
            RETURNING id, created_at`,
-          [roomId, userId, text || null, imageUrl, fileUrl, fileName]
+          [roomId, userId, text || null, imageUrl, fileUrl, fileName, replyToId, forwardedFrom]
         );
         const author = await pool.query('SELECT name FROM users WHERE id = $1', [userId]);
+
+        let reply = null;
+        if (replyToId) {
+          const rr = await pool.query(
+            'SELECT m.id, m.text, m.file_name, u.name FROM messages m JOIN users u ON u.id = m.user_id WHERE m.id = $1 AND m.room_id = $2',
+            [replyToId, roomId]
+          );
+          reply = rr.rows[0] || null;
+        }
 
         const message = {
           id: saved.rows[0].id,
@@ -84,6 +95,10 @@ function setupChat(io) {
           image_url: imageUrl,
           file_url: fileUrl,
           file_name: fileName,
+          reply_to_id: reply ? reply.id : null,
+          reply_text: reply ? reply.text || reply.file_name || 'Вложение' : null,
+          reply_author: reply ? reply.name : null,
+          forwarded_from: forwardedFrom,
           created_at: saved.rows[0].created_at,
         };
 

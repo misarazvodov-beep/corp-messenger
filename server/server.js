@@ -24,6 +24,7 @@ app.use('/api/chat', require('./routes/upload'));
 app.use('/api/chat', require('./routes/unread'));
 app.use('/api/chat', require('./routes/rooms'));
 app.use('/api/meetings', require('./routes/meetings'));
+app.use('/api/meetings', require('./routes/meetings-actions'));
 
 // Отдаём страницы из папки public
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -44,6 +45,7 @@ app.get('/api/health', (req, res) => {
 
 // Сообщения и статусы "в сети" в реальном времени
 setupChat(io);
+require('./sockets/actions')(io);
 
 server.listen(PORT, async () => {
   console.log(`Сервер запущен: http://localhost:${PORT}`);

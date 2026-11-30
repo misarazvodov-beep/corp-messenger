@@ -97,3 +97,166 @@ meetingCard = function (m) {
 };
 
 if (me) renderMeetings();
+
+// Встречи с несколькими участниками
+const detailStyle = document.createElement('style');
+detailStyle.textContent = '.detail-row{white-space:pre-line}';
+document.head.appendChild(detailStyle);
+
+const GUEST_STATUS = {
+  pending: 'ждёт ответа',
+  accepted: 'принял(а)',
+  declined: 'отклонил(а)',
+  cancelled: 'отказался(лась)',
+};
+
+function endTime(m) {
+  const e = new Date(new Date(m.starts_at).getTime() + (m.duration_minutes || 60) * 60000);
+  return e.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+}
+
+function whenText(m) {
+  return dateLabel(m.starts_at) + ' - ' + endTime(m);
+}
+
+function myGuest(m) {
+  return m.guests.find((g) => g.id === me.id) || null;
+}
+
+function statusLine(m) {
+  if (m.status === 'cancelled') return ['cancelled', 'Отменена'];
+  if (m.organizer_id === me.id) {
+    const acc = m.guests.filter((g) => g.status === 'accepted').length;
+    return ['accepted', 'Приняли ' + acc + ' из ' + m.guests.length];
+  }
+  const g = myGuest(m);
+  if (!g) return ['pending', ''];
+  if (g.status === 'pending') return ['pending', 'Ждёт вашего ответа'];
+  if (g.status === 'accepted') return ['accepted', 'Вы приняли'];
+  if (g.status === 'declined') return ['declined', 'Вы отклонили'];
+  return ['cancelled', 'Вы отказались'];
+}
+
+actionsFor = function (m) {
+  if (m.status === 'cancelled' || new Date(m.starts_at) < new Date()) return [];
+  if (m.organizer_id === me.id) return [['cancel', 'Отменить встречу', 'danger']];
+  const g = myGuest(m);
+  if (!g) return [];
+  if (g.status === 'pending') {
+    return [['accept', 'Принять', ''], ['decline', 'Отклонить', 'secondary']];
+  }
+  if (g.status === 'accepted') return [['cancel', 'Отказаться от встречи', 'danger']];
+  return [];
+};
+
+meetingCard = function (m) {
+  const card = document.createElement('li');
+  card.className = 'meeting';
+  const mine = m.organizer_id === me.id;
+  const st = statusLine(m);
+  const lines = [
+    ['meeting-topic', m.topic],
+    ['meeting-info', whenText(m)],
+    [
+      'meeting-info',
+      mine
+        ? 'Участники: ' + m.guests.map((g) => g.name).join(', ')
+        : 'Организатор: ' + m.organizer_name,
+    ],
+    ['meeting-status st-' + st[0], st[1]],
+  ];
+  lines.forEach((line) => {
+    const d = document.createElement('div');
+    d.className = line[0];
+    d.textContent = line[1];
+    card.appendChild(d);
+  });
+  card.appendChild(actionButtons(m));
+  card.addEventListener('click', () => openDetails(m));
+  return card;
+};
+
+openDetails = function (m) {
+  $('d-topic').textContent = m.topic;
+  const body = $('d-body');
+  body.innerHTML = '';
+  body.appendChild(row('Когда', whenText(m)));
+  body.appendChild(row('Организатор', m.organizer_name));
+  body.appendChild(
+    row(
+      'Участники',
+      m.guests.map((g) => g.name + ' - ' + GUEST_STATUS[g.status]).join(String.fromCharCode(10))
+    )
+  );
+  if (m.location) body.appendChild(row('Место или ссылка', m.location));
+  if (m.description) body.appendChild(row('Описание', m.description));
+  body.appendChild(row('Статус', statusLine(m)[1]));
+
+  const act = $('d-actions');
+  act.innerHTML = '';
+  act.appendChild(actionButtons(m, () => dm.classList.add('hidden')));
+  dm.classList.remove('hidden');
+};
+
+renderMeetings = function () {
+  tabMeetings.innerHTML = '';
+  if (!me) return;
+
+  const now = Date.now();
+  const alive = (m) =>
+    m.status !== 'cancelled' &&
+    new Date(m.starts_at).getTime() + (m.duration_minutes || 60) * 60000 >= now;
+  const mineStatus = (m) => {
+    const g = myGuest(m);
+    return g ? g.status : 'organizer';
+  };
+
+  const upcoming = meetings.filter(
+    (m) => alive(m) && !['declined', 'cancelled'].includes(mineStatus(m))
+  );
+  const waiting = upcoming.filter((m) => mineStatus(m) === 'pending');
+  const planned = upcoming.filter((m) => !waiting.includes(m));
+  const past = meetings.filter((m) => !upcoming.includes(m)).reverse();
+
+  addSection('Ждут вашего ответа', waiting);
+  addSection('Предстоящие', planned);
+  addSection('Прошедшие и отменённые', past);
+
+  if (!meetings.length) {
+    const empty = document.createElement('p');
+    empty.className = 'dep-empty';
+    empty.textContent = 'Встреч пока нет';
+    tabMeetings.appendChild(empty);
+  }
+
+  meetingsBadge.textContent = waiting.length;
+  meetingsBadge.classList.toggle('hidden', waiting.length === 0);
+};
+
+// Уведомления о встречах: убираем старый обработчик и ставим новый
+socket.off('meeting-event');
+socket.on('meeting-event', (data) => {
+  const meeting = data.meeting;
+  loadMeetings();
+  if (!me || data.byUserId === me.id) return;
+
+  const who =
+    data.byUserId === meeting.organizer_id
+      ? meeting.organizer_name
+      : (meeting.guests.find((g) => g.id === data.byUserId) || {}).name || 'Участник';
+  const texts = {
+    created: who + ' приглашает на встречу: ',
+    accepted: who + ' принял(а) встречу: ',
+    declined: who + ' отклонил(а) встречу: ',
+    cancelled: who + ' отменил(а) встречу: ',
+  };
+
+  beep();
+  if ('Notification' in window && Notification.permission === 'granted') {
+    new Notification('Встречи', {
+      body: (texts[data.event] || '') + meeting.topic + ' (' + whenText(meeting) + ')',
+    });
+  }
+});
+
+if (me) renderMeetings();
