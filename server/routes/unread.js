@@ -51,6 +51,13 @@ router.post('/rooms/:id/read', async (req, res) => {
        WHERE room_id = $1 AND user_id = $2`,
       [Number(req.params.id), req.user.id]
     );
+    const io = req.app.get('io');
+    if (io) {
+      io.to('room:' + Number(req.params.id)).emit('room-read', {
+        roomId: Number(req.params.id),
+        readerId: req.user.id,
+      });
+    }
     res.json({ ok: true });
   } catch (err) {
     console.error('Ошибка отметки прочитанного:', err.message);

@@ -143,7 +143,8 @@ router.get('/rooms/:id/messages', async (req, res) => {
 
     const result = await pool.query(
       `SELECT m.id, m.room_id, m.user_id, u.name AS user_name,
-              m.text, m.image_url, m.file_url, m.file_name, m.created_at, m.edited_at, m.forwarded_from, m.reply_to_id,
+              m.text, m.image_url, m.file_url, m.file_name, m.created_at, m.edited_at, m.forwarded_from, m.reply_to_id, m.poll_id,
+              EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id = m.room_id AND rm.user_id <> m.user_id AND rm.last_read_message_id >= m.id) AS is_read,
               (SELECT COALESCE(r.text, r.file_name, 'Вложение') FROM messages r WHERE r.id = m.reply_to_id) AS reply_text,
               (SELECT ru.name FROM messages r JOIN users ru ON ru.id = r.user_id WHERE r.id = m.reply_to_id) AS reply_author
        FROM messages m

@@ -24,10 +24,11 @@ app.use('/api/chat', require('./routes/upload'));
 app.use('/api/chat', require('./routes/unread'));
 app.use('/api/chat', require('./routes/rooms'));
 app.use('/api/meetings', require('./routes/meetings'));
+app.use('/api/polls', require('./routes/polls'));
 app.use('/api/meetings', require('./routes/meetings-actions'));
 
 // Отдаём страницы из папки public
-app.use(express.static(path.join(__dirname, '..', 'public')));
+app.use(express.static(path.join(__dirname, '..', 'public'), { etag: false, lastModified: false, setHeaders: (res) => res.setHeader('Cache-Control', 'no-store') }));
 
 // Отдаём загруженные картинки
 app.use('/uploads', (req, res, next) => {

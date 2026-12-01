@@ -77,13 +77,13 @@ function setupChat(io) {
         );
         const author = await pool.query('SELECT name FROM users WHERE id = $1', [userId]);
 
-        let reply = null;
+        let quoted = null;
         if (replyToId) {
           const rr = await pool.query(
             'SELECT m.id, m.text, m.file_name, u.name FROM messages m JOIN users u ON u.id = m.user_id WHERE m.id = $1 AND m.room_id = $2',
             [replyToId, roomId]
           );
-          reply = rr.rows[0] || null;
+          quoted = rr.rows[0] || null;
         }
 
         const message = {
@@ -95,9 +95,9 @@ function setupChat(io) {
           image_url: imageUrl,
           file_url: fileUrl,
           file_name: fileName,
-          reply_to_id: reply ? reply.id : null,
-          reply_text: reply ? reply.text || reply.file_name || 'Вложение' : null,
-          reply_author: reply ? reply.name : null,
+          reply_to_id: quoted ? quoted.id : null,
+          reply_text: quoted ? quoted.text || quoted.file_name || 'Вложение' : null,
+          reply_author: quoted ? quoted.name : null,
           forwarded_from: forwardedFrom,
           created_at: saved.rows[0].created_at,
         };
