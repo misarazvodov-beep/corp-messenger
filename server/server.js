@@ -23,6 +23,7 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/chat', require('./routes/upload'));
 app.use('/api/chat', require('./routes/unread'));
 app.use('/api/chat', require('./routes/rooms'));
+app.use('/api/profile', require('./routes/profile'));
 app.use('/api/meetings', require('./routes/meetings'));
 app.use('/api/polls', require('./routes/polls'));
 app.use('/api/meetings', require('./routes/meetings-actions'));
@@ -47,6 +48,7 @@ app.get('/api/health', (req, res) => {
 // Сообщения и статусы "в сети" в реальном времени
 setupChat(io);
 require('./sockets/actions')(io);
+require('./sockets/pinme')(io);
 
 server.listen(PORT, async () => {
   console.log(`Сервер запущен: http://localhost:${PORT}`);

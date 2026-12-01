@@ -21,6 +21,9 @@ router.get('/rooms', async (req, res) => {
          END AS name,
          (CASE WHEN r.type = 'direct' THEN (SELECT m2.user_id FROM room_members m2 WHERE m2.room_id = r.id AND m2.user_id <> $1 LIMIT 1) END) AS other_user_id,
          r.pinned_message_id,
+         me.my_pinned_message_id,
+         (SELECT COALESCE(pm.text, pm.file_name, 'Вложение') FROM messages pm WHERE pm.id = me.my_pinned_message_id AND pm.deleted_at IS NULL) AS my_pinned_text,
+         (SELECT pu.name FROM messages pm JOIN users pu ON pu.id = pm.user_id WHERE pm.id = me.my_pinned_message_id) AS my_pinned_author,
          (SELECT COALESCE(pm.text, pm.file_name, 'Вложение') FROM messages pm WHERE pm.id = r.pinned_message_id) AS pinned_text,
          (SELECT pu.name FROM messages pm JOIN users pu ON pu.id = pm.user_id WHERE pm.id = r.pinned_message_id) AS pinned_author,
          (SELECT COUNT(*)::int FROM messages msg
