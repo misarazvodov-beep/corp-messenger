@@ -110,6 +110,67 @@ function setupActions(io) {
         answer(cb, { error: 'Не удалось закрепить' });
       }
     });
+
+    // Поставить или снять реакцию-эмодзи на сообщение
+    socket.on('toggle-reaction', async (data, cb) => {
+      try {
+        const messageId = Number(data && data.messageId);
+        const emoji = String((data && data.emoji) || '').trim().slice(0, 16);
+        if (!Number.isInteger(messageId) || !emoji) return answer(cb, { error: 'Неверная реакция' });
+
+        const msg = await pool.query(
+          `SELECT m.room_id FROM messages m
+           JOIN room_members rm ON rm.room_id = m.room_id
+           WHERE m.id = $1 AND rm.user_id = $2 AND m.deleted_at IS NULL`,
+          [messageId, userId]
+        );
+        if (msg.rowCount === 0) return answer(cb, { error: 'Сообщение недоступно' });
+
+        const roomId = msg.rows[0].room_id;
+        const existing = await pool.query(
+          'SELECT 1 FROM message_reactions WHERE message_id = $1 AND user_id = $2 AND emoji = $3',
+          [messageId, userId, emoji]
+        );
+        if (existing.rowCount > 0) {
+          await pool.query(
+            'DELETE FROM message_reactions WHERE message_id = $1 AND user_id = $2 AND emoji = $3',
+            [messageId, userId, emoji]
+          );
+        } else {
+          await pool.query(
+            'INSERT INTO message_reactions (message_id, user_id, emoji) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+            [messageId, userId, emoji]
+          );
+        }
+
+        const all = await pool.query(
+          `SELECT r.emoji, r.user_id, u.name
+           FROM message_reactions r JOIN users u ON u.id = r.user_id
+           WHERE r.message_id = $1 ORDER BY r.created_at`,
+          [messageId]
+        );
+        const grouped = new Map();
+        all.rows.forEach((row) => {
+          if (!grouped.has(row.emoji)) {
+            grouped.set(row.emoji, { emoji: row.emoji, count: 0, userIds: [], users: [] });
+          }
+          const g = grouped.get(row.emoji);
+          g.count += 1;
+          g.userIds.push(row.user_id);
+          g.users.push(row.name);
+        });
+
+        io.to('room:' + roomId).emit('reaction-updated', {
+          roomId,
+          messageId,
+          reactions: [...grouped.values()],
+        });
+        answer(cb, { ok: true });
+      } catch (err) {
+        console.error('Ошибка реакции:', err.message);
+        answer(cb, { error: 'Не удалось обновить реакцию' });
+      }
+    });
   });
 }
 
