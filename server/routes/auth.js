@@ -4,7 +4,8 @@ const { promisify } = require('util');
 const jwt = require('jsonwebtoken');
 const { pool } = require('../db');
 const { requireAuth } = require('../middleware/auth');
-const { sendLoginCode, sendWelcome, sendTempPassword } = require('../mailer');
+const { hasMailConfig, sendLoginCode, sendWelcome, sendTempPassword } = require('../mailer');
+const { syncUserPresence, sanitizeFolders } = require('../presence');
 
 const router = express.Router();
 const scrypt = promisify(crypto.scrypt);
@@ -97,7 +98,7 @@ router.post('/request-code', async (req, res) => {
     );
 
     await sendLoginCode(email, code);
-    res.json({ ok: true });
+    res.json(hasMailConfig ? { ok: true } : { ok: true, devCode: code });
   } catch (err) {
     console.error('Ошибка отправки кода:', err.message);
     res.status(500).json({ error: 'Не удалось отправить код. Попробуйте позже.' });
@@ -182,7 +183,7 @@ router.post('/register', async (req, res) => {
   }
 });
 
-// ---------- Вход ----------
+// ---------- Вход и выход ----------
 
 router.post('/login', async (req, res) => {
   try {
@@ -207,14 +208,47 @@ router.post('/login', async (req, res) => {
     }
 
     failed.delete(email);
+    await pool.query('UPDATE users SET logged_out = FALSE WHERE id = $1', [user.id]);
+    const synced = await syncUserPresence(user.id, req.app.get('io'));
+
     res.json({
       token: makeToken(user),
-      user: { id: user.id, email: user.email, name: user.name, avatar_url: user.avatar_url },
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        avatar_url: user.avatar_url,
+        presence_status: synced ? synced.presence_status : 'available',
+        status_text: synced ? synced.status_text : null,
+        work_start: synced ? synced.work_start : '09:00',
+        work_end: synced ? synced.work_end : '18:00',
+        work_days: synced && Array.isArray(synced.work_days) ? synced.work_days : [1, 2, 3, 4, 5],
+        auto_schedule: synced ? synced.auto_schedule !== false : true,
+        chat_folders: sanitizeFolders(synced && synced.chat_folders),
+      },
       mustChangePassword: user.must_change_password,
     });
   } catch (err) {
     console.error('Ошибка входа:', err.message);
     res.status(500).json({ error: 'Ошибка входа. Попробуйте позже.' });
+  }
+});
+
+router.post('/logout', requireAuth, async (req, res) => {
+  try {
+    const io = req.app.get('io');
+    await pool.query(
+      'UPDATE users SET logged_out = TRUE, is_online = FALSE, last_seen = NOW() WHERE id = $1',
+      [req.user.id]
+    );
+    await syncUserPresence(req.user.id, io);
+    if (io) {
+      io.emit('presence', { userId: req.user.id, isOnline: false });
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Ошибка выхода:', err.message);
+    res.status(500).json({ error: 'Не удалось завершить сессию' });
   }
 });
 
@@ -241,6 +275,7 @@ router.post('/forgot-password', async (req, res) => {
       [email]
     );
 
+    let devTempPassword;
     if (found.rowCount > 0) {
       const temp = crypto.randomBytes(6).toString('base64url');
       const hash = await hashPassword(temp);
@@ -250,10 +285,11 @@ router.post('/forgot-password', async (req, res) => {
         'UPDATE users SET password_hash = $1, must_change_password = TRUE WHERE id = $2',
         [hash, found.rows[0].id]
       );
+      if (!hasMailConfig) devTempPassword = temp;
     }
 
     // Отвечаем одинаково, чтобы нельзя было узнать, есть ли такая почта
-    res.json({ ok: true });
+    res.json(devTempPassword ? { ok: true, devTempPassword } : { ok: true });
   } catch (err) {
     console.error('Ошибка временного пароля:', err.message);
     res.status(500).json({ error: 'Не удалось отправить пароль. Попробуйте позже.' });

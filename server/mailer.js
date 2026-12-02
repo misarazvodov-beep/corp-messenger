@@ -1,18 +1,26 @@
 const nodemailer = require('nodemailer');
 
+const hasMailConfig = Boolean(process.env.MAIL_HOST && process.env.MAIL_USER && process.env.MAIL_PASSWORD);
+
 // Настройки почты берём из файла .env
-const transporter = nodemailer.createTransport({
-  host: process.env.MAIL_HOST,
-  port: Number(process.env.MAIL_PORT),
-  secure: Number(process.env.MAIL_PORT) === 465,
-  auth: {
-    user: process.env.MAIL_USER,
-    pass: process.env.MAIL_PASSWORD,
-  },
-});
+const transporter = hasMailConfig
+  ? nodemailer.createTransport({
+      host: process.env.MAIL_HOST,
+      port: Number(process.env.MAIL_PORT) || 587,
+      secure: Number(process.env.MAIL_PORT) === 465,
+      auth: {
+        user: process.env.MAIL_USER,
+        pass: process.env.MAIL_PASSWORD,
+      },
+    })
+  : null;
 
 // Общая функция: отправляет любое письмо
 async function send(to, subject, text) {
+  if (!transporter) {
+    console.log(`[AI Studio Mail Mock] To: ${to} | Subject: ${subject}\n${text}`);
+    return;
+  }
   await transporter.sendMail({
     from: `"Корпоративный мессенджер" <${process.env.MAIL_USER}>`,
     to,
@@ -48,4 +56,4 @@ function sendTempPassword(email, password) {
   );
 }
 
-module.exports = { sendLoginCode, sendWelcome, sendTempPassword };
+module.exports = { hasMailConfig, sendLoginCode, sendWelcome, sendTempPassword };
